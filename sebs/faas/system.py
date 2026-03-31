@@ -482,7 +482,19 @@ class System(ABC, LoggingBase):
                 self.logging.error(e)
                 is_function_cached = False
 
-        # Create new function if not cached or deserialize failed
+        # Validate cached function before reusing it
+        if is_function_cached:
+            assert function is not None
+            try:
+                self.cached_function(function)
+            except RuntimeError as e:
+                self.logging.error(
+                    f"Cached function {cached_function['name']} is not reusable."
+                )
+                self.logging.error(e)
+                is_function_cached = False
+
+        # Create new function if not cached or cached function cannot be reused
         if not is_function_cached:
             msg = (
                 "function name not provided."
@@ -503,7 +515,6 @@ class System(ABC, LoggingBase):
             return function
         else:
             assert function is not None
-            self.cached_function(function)
             if code_package.container_deployment:
                 self.logging.info(
                     f"Using cached function {func_name} container {code_package.container_uri}"

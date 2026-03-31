@@ -38,9 +38,13 @@ class storage:
         self.client.fget_object(bucket, file, filepath)
 
     def download_directory(self, bucket, prefix, path):
-        objects = self.client.list_objects_v2(bucket, prefix, recursive=True)
+        objects = self.client.list_objects(bucket, prefix=prefix, recursive=True)
         for obj in objects:
             file_name = obj.object_name
+            if file_name.endswith('/'):
+                continue
+            path_to_file = os.path.dirname(file_name)
+            os.makedirs(os.path.join(path, path_to_file), exist_ok=True)
             self.download(bucket, file_name, os.path.join(path, file_name))
 
     def upload_stream(self, bucket, file, bytes_data):
@@ -56,4 +60,3 @@ class storage:
         if storage.instance is None:
             storage.instance = storage()
         return storage.instance
-

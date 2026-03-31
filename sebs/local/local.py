@@ -133,6 +133,16 @@ class Local(System):
         """
         return self._memory_measurement_path
 
+    @property
+    def cpuset_cpus(self) -> Optional[str]:
+        """Get the CPU set used for local benchmark containers."""
+        return self._cpuset_cpus
+
+    @cpuset_cpus.setter
+    def cpuset_cpus(self, val: Optional[str]) -> None:
+        """Set the CPU set used for local benchmark containers."""
+        self._cpuset_cpus = val
+
     def __init__(
         self,
         sebs_config: SeBSConfig,
@@ -162,6 +172,7 @@ class Local(System):
         self._config = config
         self._remove_containers = True
         self._memory_measurement_path: Optional[str] = None
+        self._cpuset_cpus: Optional[str] = None
         # disable external measurements
         self._measure_interval = -1
 
@@ -300,6 +311,8 @@ class Local(System):
             "detach": True,
             # "tty": True,
         }
+        if self._cpuset_cpus:
+            container_kwargs["cpuset_cpus"] = self._cpuset_cpus
 
         # If SeBS is running on non-linux platforms,
         # container port must be mapped to host port to make it reachable
@@ -362,10 +375,12 @@ class Local(System):
                 code_package.hash,
                 function_cfg,
                 pid,
+                self._cpuset_cpus,
             )
         else:
             func.container = container
             func._measurement_pid = pid
+            func._cpuset_cpus = self._cpuset_cpus
 
         # Wait until server starts
         max_attempts = 10
@@ -471,12 +486,20 @@ class Local(System):
     def cached_function(self, function: Function) -> None:
         """Handle cached function setup.
 
-        For local functions, no special handling is needed for cached functions.
+        Validate that the cached container is still suitable for reuse.
 
         Args:
             function: Cached function instance
+
+        Raises:
+            RuntimeError: If the cached container does not match the requested CPU pinning
         """
-        pass
+        func = cast(LocalFunction, function)
+        if self._cpuset_cpus is not None and func.cpuset_cpus != self._cpuset_cpus:
+            raise RuntimeError(
+                f"Cached container {func.container.id} uses cpuset '{func.cpuset_cpus}', "
+                f"but the current request needs '{self._cpuset_cpus}'"
+            )
 
     def update_function_configuration(self, function: Function, code_package: Benchmark) -> None:
         """Update function configuration.

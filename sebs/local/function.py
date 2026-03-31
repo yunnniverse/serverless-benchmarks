@@ -123,6 +123,7 @@ class LocalFunction(Function):
         code_package_hash: str,
         config: FunctionConfig,
         measurement_pid: Optional[int] = None,
+        cpuset_cpus: Optional[str] = None,
     ):
         """Initialize local function.
 
@@ -136,6 +137,7 @@ class LocalFunction(Function):
             code_package_hash: Hash of the function code package
             config: Function configuration
             measurement_pid: Optional PID of memory measurement process
+            cpuset_cpus: Optional CPU set assigned to the container
 
         Raises:
             RuntimeError: If container IP address cannot be determined
@@ -144,14 +146,17 @@ class LocalFunction(Function):
         self._instance = docker_container
         self._instance_id = docker_container.id
         self._instance.reload()
+        if self._instance.status != "running":
+            raise RuntimeError(
+                f"Cached container {self._instance_id} is not running "
+                f"(status={self._instance.status})"
+            )
         networks = self._instance.attrs["NetworkSettings"]["Networks"]
         self._port = port
 
         if is_linux():
-            self._url = "{IPAddress}:{Port}".format(
-                IPAddress=networks["bridge"]["IPAddress"], Port=port
-            )
-            if not self._url:
+            ip_address = networks["bridge"]["IPAddress"]
+            if not ip_address:
                 self.logging.error(
                     f"Couldn't read the IP address of container from attributes "
                     f"{json.dumps(self._instance.attrs, indent=2)}"
@@ -159,10 +164,14 @@ class LocalFunction(Function):
                 raise RuntimeError(
                     f"Incorrect detection of IP address for container with id {self._instance_id}"
                 )
+            self._url = "{IPAddress}:{Port}".format(IPAddress=ip_address, Port=port)
         else:
             self._url = f"localhost:{port}"
 
         self._measurement_pid = measurement_pid
+        if cpuset_cpus is None:
+            cpuset_cpus = self._instance.attrs["HostConfig"].get("CpusetCpus") or None
+        self._cpuset_cpus = cpuset_cpus
 
     @property
     def container(self) -> docker.models.containers.Container:
@@ -200,6 +209,11 @@ class LocalFunction(Function):
         """
         return self._measurement_pid
 
+    @property
+    def cpuset_cpus(self) -> Optional[str]:
+        """Get the CPU set assigned to the container."""
+        return self._cpuset_cpus
+
     @staticmethod
     def typename() -> str:
         """Get the type name for this function.
@@ -220,6 +234,7 @@ class LocalFunction(Function):
             "instance_id": self._instance_id,
             "url": self._url,
             "port": self._port,
+            "cpuset_cpus": self._cpuset_cpus,
         }
 
     @staticmethod
@@ -246,6 +261,7 @@ class LocalFunction(Function):
                 cached_config["benchmark"],
                 cached_config["hash"],
                 cfg,
+                cpuset_cpus=cached_config.get("cpuset_cpus"),
             )
         except docker.errors.NotFound:
             raise RuntimeError(f"Cached container {instance_id} not available anymore!")

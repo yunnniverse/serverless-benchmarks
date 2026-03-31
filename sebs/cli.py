@@ -629,6 +629,12 @@ def local():
     type=click.Choice(["x64", "arm64"]),
     help="Target architecture",
 )
+@click.option(
+    "--cpuset-cpus",
+    default=None,
+    type=str,
+    help="Optional Docker cpuset for function containers, e.g. '0' or '0-3'.",
+)
 @simplified_common_params
 def start(
     benchmark,
@@ -639,6 +645,7 @@ def start(
     measure_interval,
     remove_containers,
     architecture,
+    cpuset_cpus,
     **kwargs,
 ):
     """
@@ -656,6 +663,7 @@ def start(
     )
     deployment_client = cast(sebs.local.Local, deployment_client)
     deployment_client.remove_containers = remove_containers
+    deployment_client.cpuset_cpus = cpuset_cpus
     result = sebs.local.Deployment()
     result.measurement_file = deployment_client.start_measurements(measure_interval)
 
